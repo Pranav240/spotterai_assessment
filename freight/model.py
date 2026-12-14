@@ -87,6 +87,97 @@ class RateModel:
         return pd.Series(gain / gain.sum(), index=self.features).sort_values(ascending=False)
 
 
+class CatBoostLearner:
+    """CatBoost (tuned-GBDT leader on TabArena, NeurIPS 2025) as a drop-in residual learner."""
+
+    def __init__(self, seed: int = 0):
+        from catboost import CatBoostRegressor
+
+        self.model = CatBoostRegressor(iterations=3000, learning_rate=0.05, depth=6, l2_leaf_reg=3,
+                                       loss_function="RMSE", random_seed=seed, verbose=0, thread_count=-1)
+
+    def fit(self, X: pd.DataFrame, y) -> "CatBoostLearner":
+        self.model.fit(X, y)
+        return self
+
+    def predict(self, X: pd.DataFrame) -> np.ndarray:
+        return self.model.predict(X)
+
+
+class TabMLearner:
+    """TabM (Gorishniy et al., ICLR 2025): an MLP with parameter-efficient BatchEnsemble of k heads and
+    piecewise-linear numeric embeddings. Trained with AdamW + early stopping on a 10% holdout."""
+
+    def __init__(self, seed: int = 0, k: int = 16, d_block: int = 256, n_blocks: int = 2,
+                 epochs: int = 80, patience: int = 8, batch_size: int = 256):
+        self.seed, self.k, self.d_block, self.n_blocks = seed, k, d_block, n_blocks
+        self.epochs, self.patience, self.batch_size = epochs, patience, batch_size
+
+    def _tensors(self, X: pd.DataFrame):
+        import torch
+
+        num = X.drop(columns=["equipment"]).to_numpy(np.float32)
+        num = (num - self.mu_) / self.sd_
+        return torch.tensor(num), torch.tensor(X[["equipment"]].to_numpy(np.int64))
+
+    def fit(self, X: pd.DataFrame, y) -> "TabMLearner":
+        import rtdl_num_embeddings
+        import tabm
+        import torch
+
+        torch.manual_seed(self.seed)
+        rng = np.random.default_rng(self.seed)
+        num = X.drop(columns=["equipment"]).to_numpy(np.float32)
+        self.mu_, self.sd_ = num.mean(0), num.std(0) + 1e-6
+        y = np.asarray(y, np.float32)
+        self.y_mu_, self.y_sd_ = float(y.mean()), float(y.std())
+        x_num, x_cat = self._tensors(X)
+        target = torch.tensor((y - self.y_mu_) / self.y_sd_)
+        idx = rng.permutation(len(y))
+        n_val = len(y) // 10
+        val, tr = idx[:n_val], idx[n_val:]
+        bins = rtdl_num_embeddings.compute_bins(x_num[tr], n_bins=32)
+        self.model = tabm.TabM.make(
+            n_num_features=x_num.shape[1], cat_cardinalities=[3], d_out=1, k=self.k,
+            n_blocks=self.n_blocks, d_block=self.d_block,
+            num_embeddings=rtdl_num_embeddings.PiecewiseLinearEmbeddings(bins, d_embedding=16, activation=False, version="B"),
+        )
+        opt = torch.optim.AdamW(self.model.parameters(), lr=2e-3, weight_decay=3e-4)
+        best, best_state, bad = np.inf, None, 0
+        tr_t = torch.tensor(tr)
+        for _ in range(self.epochs):
+            self.model.train()
+            for batch in tr_t[torch.randperm(len(tr_t))].split(self.batch_size):
+                pred = self.model(x_num[batch], x_cat[batch]).squeeze(-1)  # (B, k)
+                loss = torch.nn.functional.mse_loss(pred, target[batch].unsqueeze(1).expand_as(pred))
+                opt.zero_grad()
+                loss.backward()
+                opt.step()
+            self.model.eval()
+            with torch.no_grad():
+                v = self.model(x_num[val], x_cat[val]).squeeze(-1).mean(1)
+                v_loss = float(torch.mean((v - target[val]) ** 2))
+            if v_loss < best - 1e-5:
+                best, bad = v_loss, 0
+                best_state = {k: t.clone() for k, t in self.model.state_dict().items()}
+            else:
+                bad += 1
+                if bad >= self.patience:
+                    break
+        self.model.load_state_dict(best_state)
+        return self
+
+    def predict(self, X: pd.DataFrame) -> np.ndarray:
+        import torch
+
+        x_num, x_cat = self._tensors(X)
+        self.model.eval()
+        with torch.no_grad():
+            out = torch.cat([self.model(a, b).squeeze(-1).mean(1)
+                             for a, b in zip(x_num.split(4096), x_cat.split(4096))])
+        return out.numpy() * self.y_sd_ + self.y_mu_
+
+
 @dataclass
 class HybridRateModel:
     """log(rate/mile) = Z @ beta  +  GBM(structural features)
@@ -103,11 +194,16 @@ class HybridRateModel:
     seeds: tuple[int, ...] = (0, 1, 2)
     n_iter: int = 3
     params: dict = field(default_factory=lambda: dict(LGB_PARAMS))
+    learner: str = "lgbm"  # residual learner for the final fit: lgbm | catboost | tabm
 
     def _Z(self, X: pd.DataFrame) -> np.ndarray:
         return np.c_[np.ones(len(X)), X[self.linear].to_numpy(float)]
 
     def _fit_gbm(self, X, target):
+        if self.learner == "catboost":
+            return [CatBoostLearner(s).fit(X[self.features], target) for s in self.seeds]
+        if self.learner == "tabm":
+            return [TabMLearner(s).fit(X[self.features], target) for s in self.seeds]
         return [lgb.LGBMRegressor(**{**self.params, "random_state": s}).fit(X[self.features], target) for s in self.seeds]
 
     def _gbm(self, models, X):

@@ -1,0 +1,30 @@
+F1 May-Jun        | FINAL: hybrid ensemble, LightGBM (4 members)   | MAE  28.74 MAPE 1.151% bias +0.03%
+F1 May-Jun        | Hybrid with CatBoost (3 seeds)                 | MAE  34.88 MAPE 1.421% bias +0.29%
+F1 May-Jun        | Blend: final + CatBoost as 5th member          | MAE  29.18 MAPE 1.175% bias +0.08%
+F1 May-Jun        | Blend: final 50% + CatBoost 50%                | MAE  30.58 MAPE 1.239% bias +0.15%
+  [137s]
+F2 Jul-Aug        | FINAL: hybrid ensemble, LightGBM (4 members)   | MAE  52.38 MAPE 2.276% bias +1.27%
+F2 Jul-Aug        | Hybrid with CatBoost (3 seeds)                 | MAE  51.64 MAPE 2.175% bias +1.16%
+F2 Jul-Aug        | Blend: final + CatBoost as 5th member          | MAE  51.88 MAPE 2.243% bias +1.25%
+F2 Jul-Aug        | Blend: final 50% + CatBoost 50%                | MAE  51.49 MAPE 2.207% bias +1.23%
+  [155s]
+D:\spotter_ai\.venv\Lib\site-packages\rtdl_num_embeddings.py:340: UserWarning: The 3-th feature has just two bin edges, which means only one bin. Strictly speaking, using a single bin for the piecewise-linear encoding should not break anything, but it is the same as using sklearn.preprocessing.MinMaxScaler
+  warnings.warn(
+F3 Sep-Oct        | FINAL: hybrid ensemble, LightGBM (4 members)   | MAE  31.56 MAPE 1.353% bias -0.57%
+F3 Sep-Oct        | Hybrid with CatBoost (3 seeds)                 | MAE  32.27 MAPE 1.390% bias -0.67%
+F3 Sep-Oct        | Hybrid with TabM (ICLR 2025, 1 seed)           | MAE  32.65 MAPE 1.407% bias -0.63%
+F3 Sep-Oct        | Blend: final + CatBoost as 5th member          | MAE  31.51 MAPE 1.352% bias -0.59%
+F3 Sep-Oct        | Blend: final 50% + CatBoost 50%                | MAE  31.63 MAPE 1.359% bias -0.62%
+  [513s]
+F3 unseen cities  | FINAL: hybrid ensemble, LightGBM (4 members)   | MAE  34.76 MAPE 1.515% bias -0.63%
+F3 unseen cities  | Hybrid with CatBoost (3 seeds)                 | MAE  34.99 MAPE 1.525% bias -0.67%
+F3 unseen cities  | Blend: final + CatBoost as 5th member          | MAE  34.56 MAPE 1.506% bias -0.62%
+F3 unseen cities  | Blend: final 50% + CatBoost 50%                | MAE  34.47 MAPE 1.501% bias -0.63%
+  [151s]
+fold                                          F1 May-Jun  F2 Jul-Aug  F3 Sep-Oct  mean_3_folds
+model                                                                                         
+Hybrid with TabM (ICLR 2025, 1 seed)                 NaN         NaN       1.407         1.407
+Blend: final + CatBoost as 5th member              1.175       2.243       1.352         1.590
+FINAL: hybrid ensemble, LightGBM (4 members)       1.151       2.276       1.353         1.593
+Blend: final 50% + CatBoost 50%                    1.239       2.207       1.359         1.602
+Hybrid with CatBoost (3 seeds)                     1.421       2.175       1.390         1.662

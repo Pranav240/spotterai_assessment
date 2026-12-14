@@ -28,6 +28,7 @@ python scripts/validate.py        # time-based backtests        -> reports/backt
 python scripts/train_predict.py   # final model + predictions   -> validation_predictions.csv, data/december_chart_inputs.csv  (~5 min)
 python score.py --predictions validation_predictions.csv --december-predictions data/december_chart_inputs.csv
 python scripts/compare_nn.py      # neural-net comparison (optional, ~15 min)
+python scripts/compare_sota.py --tabm   # CatBoost / TabM comparison (optional, needs requirements-research.txt, ~25 min)
 python scripts/eda.py             # report figures (optional)
 python scripts/build_report.py    # report docx (optional)
 ```
@@ -57,7 +58,7 @@ Rates have a weekly market cycle, a roughly 4% climb over the last 4 weeks of ea
 | Hybrid (single) | 1.57% | 2.36% | 1.39% | 1.54% |
 | **Final hybrid ensemble** | **1.15%** | **2.28%** | **1.35%** | **1.51%** |
 
-The noise floor is about 1.3% MAPE. The neural net (`scripts/compare_nn.py`) nearly matches on Sep–Oct, but its trend extrapolation is unstable on the other folds, so the hybrid was kept. Without label cleaning, an L2-loss model doubles the error (2.93% on Sep–Oct).
+The noise floor is about 1.3% MAPE. The neural net (`scripts/compare_nn.py`) nearly matches on Sep–Oct, but its trend extrapolation is unstable on the other folds, so the hybrid was kept. Recent state-of-the-art learners were also tested inside the same hybrid (`scripts/compare_sota.py`; TabArena NeurIPS 2025, TabM ICLR 2025). CatBoost averaged 1.66% across the three folds, TabM scored 1.41% on Sep–Oct, and adding CatBoost to the ensemble moved the mean by 0.003 points. The error is at the noise floor, so the model was kept. Without label cleaning, an L2-loss model doubles the error (2.93% on Sep–Oct).
 
 ## Layout
 

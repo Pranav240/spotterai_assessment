@@ -16,6 +16,14 @@ ROOT = Path(__file__).resolve().parents[1]
 REP = ROOT / "reports"
 FIG = REP / "figures"
 TEAL = RGBColor(0x06, 0x4A, 0x56)
+SOTA_CONCLUSION = (
+    "Result: no challenger beat the final model. CatBoost was better on Fold 2 but worse on Fold 1. TabM matched "
+    "but did not beat LightGBM on Fold 3 (1.41% vs 1.39% single-model, 1.35% ensemble), at about 12x the training time on CPU. "
+    "Adding CatBoost as a fifth ensemble member changed the 3-fold mean MAPE by 0.003 points (1.590% vs 1.593%), "
+    "which is noise. With the remaining error at the ~1.3% noise floor, the learner is no longer the bottleneck. "
+    "The final model was kept unchanged: simpler, faster, and with fewer dependencies. TabPFN-2.5/3 was not run: "
+    "the 47k-row training set is at the edge of its recommended 50k-row limit, it is only practical on a GPU at this size, and its weights require accepting a model licence."
+)
 
 
 def heading(doc, text, level=1):
@@ -201,6 +209,33 @@ def main() -> None:
             + f", against {fin_mean:.2f}% for the final hybrid. The hybrid was kept: its linear part extrapolates "
             "the trend predictably, and on 48k tabular rows with about 1.3% irreducible noise there is little "
             "left for extra model capacity (e.g. a tabular transformer) to capture.")
+    sota_file = REP / "sota_results.csv"
+    if sota_file.exists():
+        sota = pd.read_csv(sota_file)
+        heading(doc, "Check against recent research", level=2)
+        doc.add_paragraph(
+            "Recent benchmarks were used to pick challengers. TabArena (NeurIPS 2025) finds tuned CatBoost the "
+            "strongest gradient-boosting model, with ensembled deep models (TabM, RealMLP) matching or beating it. "
+            "TabPFN-2.5 and TabPFN-3 lead overall but target datasets of 50k rows or fewer and need a GPU. TabReD (ICLR 2025) "
+            "shows that on time-based splits, like this task, most new architectures give no clear gain. "
+            "CatBoost and TabM (ICLR 2025) were each dropped into the hybrid in place of LightGBM, with the "
+            "same linear part, features, cleaning and folds:")
+        srows = []
+        for model in sota.model.unique():
+            sub = sota[sota.model == model].set_index("fold")
+            srows.append([model] + [f"{sub.loc[f, 'clean_MAPE_%']:.3f}%" if f in sub.index else "-"
+                                    for f in folds + ["F3 unseen cities"]])
+        table(doc, ["Model (MAPE, clean labels)", "Fold 1", "Fold 2", "Fold 3", "Fold 3 unseen"], srows,
+              widths=[2.6, 1.0, 1.0, 1.0, 1.1])
+        doc.add_paragraph(SOTA_CONCLUSION)
+        refs = doc.add_paragraph()
+        refs.add_run("References: ").bold = True
+        refs.add_run(
+            "Erickson et al., TabArena: A Living Benchmark for Machine Learning on Tabular Data, NeurIPS 2025 "
+            "(arXiv:2506.16791). Gorishniy et al., TabM: Advancing Tabular Deep Learning with Parameter-Efficient "
+            "Ensembling, ICLR 2025. Rubachev et al., TabReD: Analyzing Pitfalls and Filling the Gaps in Tabular "
+            "Deep Learning Benchmarks, ICLR 2025 (arXiv:2406.19380). Prior Labs, TabPFN-2.5: Advancing the "
+            "State of the Art in Tabular Foundation Models, 2025 (arXiv:2511.08667).")
     abl = bt[bt.fold == "F3 cleaning ablation"]
     if len(abl):
         doc.add_paragraph("Label-cleaning ablation (hybrid model, Fold 3, clean test labels): " + "; ".join(
