@@ -2,7 +2,7 @@
 
 Predicts `posted_rate` for 12,000 Nov–Dec 2025 loads from 48,000 labelled Jan–Oct 2025 loads.
 
-**Result:** 2-month-ahead backtest MAPE is **1.15% / 2.28% / 1.35%** on three time-based folds. A $/mile baseline gets 6.1% / 4.0% / 3.8%. Full details are in [reports/Freight_Rate_Report.docx](reports/Freight_Rate_Report.docx).
+**Result:** 2-month-ahead backtest MAPE is **1.15% / 2.28% / 1.35%** on three time-based folds. A $/mile baseline gets 6.1% / 4.0% / 3.8%. Full details are in [reports/Freight_Rate_Report.pdf](reports/Freight_Rate_Report.pdf) ([docx](reports/Freight_Rate_Report.docx)).
 
 ## Setup
 
