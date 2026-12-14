@@ -10,12 +10,19 @@ from pathlib import Path
 import pandas as pd
 from docx import Document
 from docx.enum.table import WD_TABLE_ALIGNMENT
+from docx.enum.text import WD_ALIGN_PARAGRAPH
+from docx.opc.constants import RELATIONSHIP_TYPE
+from docx.oxml import OxmlElement
+from docx.oxml.ns import qn
 from docx.shared import Inches, Pt, RGBColor
 
 ROOT = Path(__file__).resolve().parents[1]
 REP = ROOT / "reports"
 FIG = REP / "figures"
-TEAL = RGBColor(0x06, 0x4A, 0x56)
+BLACK = RGBColor(0, 0, 0)
+AUTHOR = "Pranav Thota"
+EMAIL = "thotapranav24@gmail.com"
+REPO_URL = "https://github.com/Pranav240/spotterai_assessment"
 SOTA_CONCLUSION = (
     "Result: no challenger beat the final model. CatBoost was better on Fold 2 but worse on Fold 1. TabM matched "
     "but did not beat LightGBM on Fold 3 (1.41% vs 1.39% single-model, 1.35% ensemble), at about 12x the training time on CPU. "
@@ -29,8 +36,45 @@ SOTA_CONCLUSION = (
 def heading(doc, text, level=1):
     h = doc.add_heading(text, level=level)
     for run in h.runs:
-        run.font.color.rgb = TEAL
+        run.font.color.rgb = BLACK
+        run.font.bold = True
     return h
+
+
+def black_styles(doc):
+    """Plain black, bold headings (no theme colours) in a consistent font."""
+    for name, size in (("Heading 1", 14), ("Heading 2", 12)):
+        st = doc.styles[name]
+        st.font.name = "Calibri"
+        fonts = st.element.rPr.rFonts
+        for attr in ("w:asciiTheme", "w:hAnsiTheme", "w:eastAsiaTheme", "w:cstheme"):
+            fonts.attrib.pop(qn(attr), None)  # drop theme font so Calibri applies
+        st.font.size = Pt(size)
+        st.font.bold = True
+        st.font.color.rgb = BLACK
+    for name in ("Normal", "List Bullet"):
+        doc.styles[name].font.color.rgb = BLACK
+
+
+def hyperlink(paragraph, url, text):
+    """Clickable link rendered in black (survives the PDF export)."""
+    r_id = paragraph.part.relate_to(url, RELATIONSHIP_TYPE.HYPERLINK, is_external=True)
+    link = OxmlElement("w:hyperlink")
+    link.set(qn("r:id"), r_id)
+    run = OxmlElement("w:r")
+    props = OxmlElement("w:rPr")
+    color = OxmlElement("w:color")
+    color.set(qn("w:val"), "000000")
+    underline = OxmlElement("w:u")
+    underline.set(qn("w:val"), "single")
+    props.append(color)
+    props.append(underline)
+    run.append(props)
+    t = OxmlElement("w:t")
+    t.text = text
+    run.append(t)
+    link.append(run)
+    paragraph._p.append(link)
 
 
 def bullets(doc, items):
@@ -45,7 +89,7 @@ def bullets(doc, items):
 
 def table(doc, header, rows, widths=None):
     t = doc.add_table(rows=1, cols=len(header))
-    t.style = "Light Grid Accent 1"
+    t.style = "Table Grid"
     t.alignment = WD_TABLE_ALIGNMENT.CENTER
     for cell, text in zip(t.rows[0].cells, header):
         cell.text = text
@@ -64,7 +108,7 @@ def table(doc, header, rows, widths=None):
     return t
 
 
-def main() -> None:
+def main(out: Path | None = None) -> None:
     bt = pd.read_csv(REP / "backtest_results.csv")
     meta = json.loads((REP / "backtest_meta.json").read_text())
     summary = json.loads((REP / "model_summary.json").read_text())
@@ -78,11 +122,32 @@ def main() -> None:
         section.left_margin = section.right_margin = Inches(0.8)
         section.top_margin = section.bottom_margin = Inches(0.7)
 
-    title = doc.add_heading("Freight Rate Prediction: Validation Approach & Results", 0)
-    for run in title.runs:
-        run.font.color.rgb = TEAL
-        run.font.size = Pt(22)
-    doc.add_paragraph("Machine Learning Engineer assessment (Spotter). Pranav Thota")
+    black_styles(doc)
+    title = doc.add_paragraph()
+    run = title.add_run("Freight Rate Prediction: Validation Approach & Results")
+    run.bold = True
+    run.font.size = Pt(20)
+    run.font.color.rgb = BLACK
+    title.paragraph_format.space_after = Pt(2)
+
+    who = doc.add_paragraph()
+    who.add_run(f"{AUTHOR}").bold = True
+    who.add_run("  |  Machine Learning Engineer assessment (Spotter)")
+    who.paragraph_format.space_after = Pt(0)
+    contact = doc.add_paragraph()
+    contact.add_run("Email: ").bold = True
+    hyperlink(contact, f"mailto:{EMAIL}", EMAIL)
+    contact.add_run("   |   ")
+    contact.add_run("GitHub: ").bold = True
+    hyperlink(contact, REPO_URL, REPO_URL)
+    rule = contact.paragraph_format
+    rule.space_after = Pt(10)
+    border = OxmlElement("w:pBdr")
+    bottom = OxmlElement("w:bottom")
+    for k, v in (("w:val", "single"), ("w:sz", "6"), ("w:space", "6"), ("w:color", "000000")):
+        bottom.set(qn(k), v)
+    border.append(bottom)
+    contact._p.get_or_add_pPr().append(border)
 
     # ---- headline
     final = bt[bt.model.str.startswith("FINAL")].set_index("fold")
@@ -270,10 +335,12 @@ def main() -> None:
     doc.add_paragraph("pip install -r requirements.txt\npython scripts/validate.py\npython scripts/train_predict.py\n"
                       "python score.py --predictions validation_predictions.csv "
                       "--december-predictions data/december_chart_inputs.csv")
-    out = REP / "Freight_Rate_Report.docx"
+    out = out or REP / "Freight_Rate_Report.docx"
     doc.save(out)
     print(f"wrote {out}")
 
 
 if __name__ == "__main__":
-    main()
+    import sys
+
+    main(Path(sys.argv[1]) if len(sys.argv) > 1 else None)
