@@ -1,0 +1,16 @@
+.venv/
+__pycache__/
+*.pyc
+# original e-mail attachments (copied into data/ under the names the README uses)
+/train-test.csv
+/validation.csv
+/validation-predictions-template.csv
+/december-chart-inputs.csv
+/reqirements.txt
+/freight-rate-ml-assessment-1-.pdf
+data/december_chart_inputs.orig.csv
+# provided assessment data is not redistributed - copy it into data/ (see README)
+data/train_test.csv
+data/validation.csv
+data/validation_predictions_template.csv
+loom_script.md

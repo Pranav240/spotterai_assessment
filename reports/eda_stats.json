@@ -1,0 +1,10 @@
+{
+  "label_outliers": 677,
+  "linear_fit_daily": {
+    "c": -0.0426,
+    "log_mi": 0.1402,
+    "qend_ramp": 0.032,
+    "qend_ramp_sq": 0.0069,
+    "t100": 0.0182
+  }
+}

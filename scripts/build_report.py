@@ -1,0 +1,221 @@
+"""Build reports/Freight_Rate_Report.docx from the saved results and figures.
+
+Run after validate.py, train_predict.py, eda.py and score.py.
+"""
+from __future__ import annotations
+
+import json
+from pathlib import Path
+
+import pandas as pd
+from docx import Document
+from docx.enum.table import WD_TABLE_ALIGNMENT
+from docx.shared import Inches, Pt, RGBColor
+
+ROOT = Path(__file__).resolve().parents[1]
+REP = ROOT / "reports"
+FIG = REP / "figures"
+TEAL = RGBColor(0x06, 0x4A, 0x56)
+
+
+def heading(doc, text, level=1):
+    h = doc.add_heading(text, level=level)
+    for run in h.runs:
+        run.font.color.rgb = TEAL
+    return h
+
+
+def bullets(doc, items):
+    for item in items:
+        p = doc.add_paragraph(style="List Bullet")
+        if isinstance(item, tuple):
+            p.add_run(item[0]).bold = True
+            p.add_run(item[1])
+        else:
+            p.add_run(item)
+
+
+def table(doc, header, rows, widths=None):
+    t = doc.add_table(rows=1, cols=len(header))
+    t.style = "Light Grid Accent 1"
+    t.alignment = WD_TABLE_ALIGNMENT.CENTER
+    for cell, text in zip(t.rows[0].cells, header):
+        cell.text = text
+        cell.paragraphs[0].runs[0].bold = True
+    for row in rows:
+        cells = t.add_row().cells
+        for cell, text in zip(cells, row):
+            cell.text = str(text)
+    for row in t.rows:
+        for i, cell in enumerate(row.cells):
+            for p in cell.paragraphs:
+                for r in p.runs:
+                    r.font.size = Pt(8.5)
+            if widths:
+                cell.width = Inches(widths[i])
+    return t
+
+
+def main() -> None:
+    bt = pd.read_csv(REP / "backtest_results.csv")
+    meta = json.loads((REP / "backtest_meta.json").read_text())
+    summary = json.loads((REP / "model_summary.json").read_text())
+    dq = summary["data_quality"]
+
+    doc = Document()
+    style = doc.styles["Normal"]
+    style.font.name = "Calibri"
+    style.font.size = Pt(10.5)
+    for section in doc.sections:
+        section.left_margin = section.right_margin = Inches(0.8)
+        section.top_margin = section.bottom_margin = Inches(0.7)
+
+    title = doc.add_heading("Freight Rate Prediction: Validation Approach & Results", 0)
+    for run in title.runs:
+        run.font.color.rgb = TEAL
+        run.font.size = Pt(22)
+    doc.add_paragraph("Machine Learning Engineer assessment (Spotter). Pranav Thota")
+
+    # ---- headline
+    final = bt[bt.model.str.startswith("FINAL")].set_index("fold")
+    base = bt[bt.model.str.startswith("Baseline")].set_index("fold")
+    folds = ["F1 May-Jun", "F2 Jul-Aug", "F3 Sep-Oct"]
+    heading(doc, "Summary")
+    bullets(doc, [
+        ("Task: ", "predict posted_rate for 12,000 loads in Nov-Dec 2025 from 48,000 labelled loads "
+                   "in Jan-Oct 2025. This is a forecast, so every validation split is time-based."),
+        ("Model: ", "a hybrid. A linear part covers the market index, the quarter-end ramp and the time trend, "
+                    "because these must extrapolate into Nov-Dec. LightGBM covers lane, distance, "
+                    "equipment and weight. Four variants are averaged."),
+        ("Backtest accuracy (2 months ahead, clean labels): ", "MAPE "
+         + " / ".join(f"{final.loc[f, 'clean_MAPE_%']:.2f}%" for f in folds)
+         + " on the three folds, against "
+         + " / ".join(f"{base.loc[f, 'clean_MAPE_%']:.2f}%" for f in folds)
+         + " for a $/mile baseline. Noise floor is about 1.3% (in-sample residual std 1.7%)."),
+        ("Data quality: ", f"{summary['n_label_outliers_removed']} corrupted labels (1.4%), negative and "
+                           "missing weights, missing market_index, and 8 cities that never appear in training. "
+                           "Each was found and handled."),
+    ])
+
+    # ---- data findings
+    heading(doc, "1. Key findings from the data")
+    bullets(doc, [
+        ("Distance drives the level. ", "Rate per mile falls with distance. Reefer > Flatbed > Dry Van "
+         "(median about $2.31 / $2.22 / $2.05 per mile). Heavier loads pay more."),
+        ("market_index is a daily market level. ", "The spread of daily means (std 0.17) is far larger than "
+         "the spread within a day (0.025). It has a strong weekly cycle (low Sun-Mon, high Thu). "
+         "Rate elasticity to it is about 0.14."),
+        ("There is a time effect the features don't explain. ", "Rates climb about 4% over the last 4 weeks of "
+         "each quarter (Mar, Jun, Sep), then reset. On top of that there is an upward trend of about 1.8% per 100 days. "
+         "With market_index, these two terms explain the daily rate level almost perfectly (figure below)."),
+        ("quote_signal is weak per load ", "(within-day correlation with the residual is 0.05), and its "
+         "monthly level shifts. It is used only inside the GBM, never as a trend driver."),
+        ("Regional effect is small but real: ", "Texas/Oklahoma lanes are about +0.7% and Northeast/Great Lakes about "
+         "-0.9% after controlling for distance. It is learned from coordinates, so it carries over to new cities."),
+        ("No holiday effects ", "were found around Jan 1, MLK Day, Presidents' Day, Memorial Day, Jul 4, "
+         "Labor Day or Columbus Day."),
+    ])
+    doc.add_picture(str(FIG / "time_structure.png"), width=Inches(6.6))
+
+    # ---- data quality
+    heading(doc, "2. Data-quality issues and fixes")
+    table(doc, ["Issue", "Evidence", "Fix"], [
+        ["Corrupted labels", f"{summary['n_label_outliers_removed']} rows (1.4%) priced x2-x5 or x0.2-x0.5 "
+         "of what the model predicts; clean residual std is 0.017 in log space",
+         "Out-of-fold LightGBM screen: |log(actual/pred)| > log 1.5 is dropped from training. Huber loss as a second guard"],
+        ["Negative weight", f"{dq['negative_weight_train']} train / {dq['negative_weight_validation']} validation; "
+         "magnitudes match normal weights; residuals of |weight| look normal", "abs(weight)"],
+        ["Missing weight", f"{dq['missing_weight_train']} train / {dq['missing_weight_validation']} validation",
+         "Median per equipment type (fitted on training data only)"],
+        ["Weight clipped", "about 2.5% of rows exactly 47,500 lb, a few at 5,000 lb", "Kept as-is, with a flag feature"],
+        ["Missing market_index", f"{dq['missing_market_index_train']} train / {dq['missing_market_index_validation']} validation",
+         "Same-date mean of market_index (a daily market level; feature columns only)"],
+        ["Unseen cities", f"8 validation cities never appear in training ({dq['validation_loads_with_unseen_city']} loads, 12%)",
+         "No city IDs used as features. Coordinates, distance, circuity and direction generalise instead"],
+        ["December file lacks features", "no coordinates, market_index or quote_signal",
+         "Coordinates from a city lookup. market_index / quote_signal = same-date means from validation.csv"],
+    ], widths=[1.3, 2.7, 2.7])
+    doc.add_picture(str(FIG / "outliers.png"), width=Inches(5.6))
+
+    # ---- split / validation
+    heading(doc, "3. How the train/test split was validated")
+    doc.add_paragraph(
+        "The target period (Nov-Dec) comes after all labelled data, so a random K-fold split would leak future "
+        "market states and quarter-end patterns into training and overstate accuracy. Instead, train_test.csv "
+        "is split by date with rolling-origin, expanding-window backtests, each 2 months ahead, the same "
+        "horizon as the real task:")
+    bullets(doc, [
+        "Fold 1: train Jan-Apr, test May-Jun",
+        "Fold 2: train Jan-Jun, test Jul-Aug",
+        "Fold 3: train Jan-Aug, test Sep-Oct. Sep is a quarter-end month, like December, so this is the most "
+        "representative fold.",
+        f"Unseen-city check: Fold 3 rerun with 8 random cities ({', '.join(meta['held_out_cities'])}) "
+        "removed from training and scored only on loads touching them. This mirrors the 12% of validation loads with new cities.",
+    ])
+    doc.add_picture(str(FIG / "split.png"), width=Inches(6.2))
+    doc.add_paragraph(
+        "Other safeguards: imputation statistics are fitted on the training window only. Outlier labels are "
+        "removed from training inside each fold. Metrics are reported on clean test labels (no model can "
+        "predict a corrupted label) and also on all labels. The final model is refit on all clean Jan-Oct data "
+        "with exactly the configuration chosen in the backtests.")
+
+    # ---- results
+    heading(doc, "4. Model choice and backtest results")
+    doc.add_paragraph(
+        "A pure GBM can't extrapolate: it holds the trend at its October level and misses the quarter-end "
+        "ramp, so its out-of-time errors were 1.5-3.5% with a consistent negative bias. The hybrid "
+        "gives the market, ramp and trend terms to a linear model (fitted by backfitting, so they extrapolate "
+        "to Nov-Dec), and gives LightGBM the nonlinear lane, weight and equipment structure (no date "
+        "features, so it can't absorb the trend). Four variants, differing in how quote_signal and market "
+        "context enter the GBM, are averaged in log space. That average was the most stable choice across folds.")
+    rows = []
+    order = ["Baseline", "GBM only, no", "GBM only +", "Hybrid", "FINAL"]
+    for key in order:
+        sub = bt[bt.model.str.startswith(key)].set_index("fold")
+        name = sub.model.iloc[0]
+        vals = [f"{sub.loc[f, 'clean_MAPE_%']:.2f}% / ${sub.loc[f, 'clean_MAE']:.0f}" for f in folds + ["F3 unseen cities"]]
+        rows.append([name] + vals)
+    table(doc, ["Model", "Fold 1 May-Jun", "Fold 2 Jul-Aug", "Fold 3 Sep-Oct", "Fold 3 unseen cities"], rows,
+          widths=[2.3, 1.1, 1.1, 1.1, 1.2])
+    doc.add_paragraph("Cells show MAPE / MAE on clean test labels.").runs[0].italic = True
+    abl = bt[bt.fold == "F3 cleaning ablation"]
+    if len(abl):
+        doc.add_paragraph("Label-cleaning ablation (hybrid model, Fold 3, clean test labels): " + "; ".join(
+            f"{r.model}: MAPE {r['clean_MAPE_%']:.2f}%" for _, r in abl.iterrows()) + ".")
+    coefs = pd.DataFrame(summary["linear_coefficients"]).mean(axis=1)
+    doc.add_paragraph(
+        f"Final linear terms (ensemble mean): elasticity to market_index {coefs['log_mi']:.3f}, quarter-end ramp "
+        f"+{(coefs['qend_ramp'] + coefs['qend_ramp_sq']) * 100:.1f}% on the last day of the quarter, trend "
+        f"+{coefs['t100'] * 100:.2f}% per 100 days.")
+
+    # ---- december
+    heading(doc, "5. Fixed December prediction chart (score.py output)")
+    doc.add_picture(str(ROOT / "scorer_results" / "candidate_december.png"), width=Inches(6.6))
+    dec = pd.DataFrame(summary["december_predictions"])
+    doc.add_paragraph(
+        f"Lexington to Fort Wayne, 360 mi, Dry Van, 32,000 lb. Predicted ${dec.predicted_rate.min():.0f}-"
+        f"${dec.predicted_rate.max():.0f}. Since only the date changes, the shape comes from three sources: "
+        "(1) the weekly market cycle (the observed December market_index from validation.csv), with lows on "
+        "Sunday-Monday and peaks on Thursday; "
+        "(2) the quarter-end ramp in the last 4 weeks of Q4; (3) the slow upward trend. "
+        "This lane's Dry Van loads in training priced at about $780-880, consistent with these predictions.")
+
+    heading(doc, "6. Limitations")
+    bullets(doc, [
+        "The trend is extrapolated linearly 1-2 months ahead. Fold 2 shows the risk: an August dip below "
+        "trend gave +1-1.5% bias there.",
+        "The corrupted labels (~1.4%) presumably also exist in the hidden validation labels and can't be predicted. "
+        "Predictions target the clean rate (a log-space model, i.e. close to the median).",
+    ])
+
+    heading(doc, "7. Reproduce")
+    doc.add_paragraph("pip install -r requirements.txt\npython scripts/validate.py\npython scripts/train_predict.py\n"
+                      "python score.py --predictions validation_predictions.csv "
+                      "--december-predictions data/december_chart_inputs.csv")
+    out = REP / "Freight_Rate_Report.docx"
+    doc.save(out)
+    print(f"wrote {out}")
+
+
+if __name__ == "__main__":
+    main()

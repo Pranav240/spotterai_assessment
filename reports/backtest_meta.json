@@ -1,0 +1,14 @@
+{
+  "outliers_flagged": 677,
+  "outlier_share": 0.014104166666666666,
+  "held_out_cities": [
+    "Providence",
+    "Salt Lake City",
+    "Columbia",
+    "Tampa",
+    "Louisville",
+    "Lubbock",
+    "Mobile",
+    "San Antonio"
+  ]
+}
