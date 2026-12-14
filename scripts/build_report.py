@@ -168,8 +168,14 @@ def main() -> None:
         "to Nov-Dec), and gives LightGBM the nonlinear lane, weight and equipment structure (no date "
         "features, so it can't absorb the trend). Four variants, differing in how quote_signal and market "
         "context enter the GBM, are averaged in log space. That average was the most stable choice across folds.")
+    nn_file = REP / "nn_results.csv"
+    order = ["Baseline", "GBM only, no", "GBM only +"]
+    if nn_file.exists():
+        nn = pd.read_csv(nn_file)
+        bt = pd.concat([bt, nn], ignore_index=True)
+        order += list(nn.model.unique())
+    order += ["Hybrid", "FINAL"]
     rows = []
-    order = ["Baseline", "GBM only, no", "GBM only +", "Hybrid", "FINAL"]
     for key in order:
         sub = bt[bt.model.str.startswith(key)].set_index("fold")
         name = sub.model.iloc[0]
@@ -178,6 +184,23 @@ def main() -> None:
     table(doc, ["Model", "Fold 1 May-Jun", "Fold 2 Jul-Aug", "Fold 3 Sep-Oct", "Fold 3 unseen cities"], rows,
           widths=[2.3, 1.1, 1.1, 1.1, 1.2])
     doc.add_paragraph("Cells show MAPE / MAE on clean test labels.").runs[0].italic = True
+    if nn_file.exists():
+        nn_mean = nn.groupby("model")["clean_MAPE_%"].apply(
+            lambda s: s[nn.loc[s.index, "fold"].isin(folds)].mean())
+        fin_mean = final.loc[folds, "clean_MAPE_%"].mean()
+        nn_idx = nn.set_index(["model", "fold"])["clean_MAPE_%"]
+        with_t = "Neural net (MLP), all features incl. trend"
+        doc.add_paragraph(
+            "Deep learning check: a neural network (3-layer MLP 128-64-32, ReLU, Adam, early stopping, 3 seeds "
+            "averaged) was trained on the same features, folds and cleaned labels. With the time-trend input it came "
+            f"close on Sep-Oct ({nn_idx[(with_t, 'F3 Sep-Oct')]:.2f}% vs {final.loc['F3 Sep-Oct', 'clean_MAPE_%']:.2f}%), "
+            "but its extrapolation of the trend was unstable on the earlier folds "
+            f"({nn_idx[(with_t, 'F1 May-Jun')]:.1f}% and {nn_idx[(with_t, 'F2 Jul-Aug')]:.1f}%). Without the trend "
+            "input it was stable but under-forecast, like the pure GBM. Average MAPE across the three folds: "
+            + " / ".join(f"{v:.2f}% ({k.split(', ')[1]})" for k, v in nn_mean.items())
+            + f", against {fin_mean:.2f}% for the final hybrid. The hybrid was kept: its linear part extrapolates "
+            "the trend predictably, and on 48k tabular rows with about 1.3% irreducible noise there is little "
+            "left for extra model capacity (e.g. a tabular transformer) to capture.")
     abl = bt[bt.fold == "F3 cleaning ablation"]
     if len(abl):
         doc.add_paragraph("Label-cleaning ablation (hybrid model, Fold 3, clean test labels): " + "; ".join(

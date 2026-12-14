@@ -27,6 +27,7 @@ data/december_chart_inputs.csv
 python scripts/validate.py        # time-based backtests        -> reports/backtest_results.csv  (~8 min)
 python scripts/train_predict.py   # final model + predictions   -> validation_predictions.csv, data/december_chart_inputs.csv  (~5 min)
 python score.py --predictions validation_predictions.csv --december-predictions data/december_chart_inputs.csv
+python scripts/compare_nn.py      # neural-net comparison (optional, ~15 min)
 python scripts/eda.py             # report figures (optional)
 python scripts/build_report.py    # report docx (optional)
 ```
@@ -51,10 +52,12 @@ Rates have a weekly market cycle, a roughly 4% climb over the last 4 weeks of ea
 | Baseline: median $/mile by equipment × distance | 6.14% | 3.97% | 3.82% | 4.12% |
 | LightGBM only | 1.64% | 3.64% | 3.27% | 3.32% |
 | LightGBM + calendar + time index | 2.12% | 3.18% | 1.92% | 1.95% |
+| Neural net (MLP), all features incl. trend | 9.60% | 16.57% | 1.44% | 1.62% |
+| Neural net (MLP), no trend term | 3.29% | 3.75% | 1.61% | 1.84% |
 | Hybrid (single) | 1.57% | 2.36% | 1.39% | 1.54% |
 | **Final hybrid ensemble** | **1.15%** | **2.28%** | **1.35%** | **1.51%** |
 
-The noise floor is about 1.3% MAPE. Without label cleaning, an L2-loss model doubles the error (2.93% on Sep–Oct).
+The noise floor is about 1.3% MAPE. The neural net (`scripts/compare_nn.py`) nearly matches on Sep–Oct, but its trend extrapolation is unstable on the other folds, so the hybrid was kept. Without label cleaning, an L2-loss model doubles the error (2.93% on Sep–Oct).
 
 ## Layout
 
