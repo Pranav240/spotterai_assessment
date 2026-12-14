@@ -94,7 +94,8 @@ class CatBoostLearner:
         from catboost import CatBoostRegressor
 
         self.model = CatBoostRegressor(iterations=3000, learning_rate=0.05, depth=6, l2_leaf_reg=3,
-                                       loss_function="RMSE", random_seed=seed, verbose=0, thread_count=-1)
+                                       loss_function="RMSE", random_seed=seed, verbose=0, thread_count=-1,
+                                       allow_writing_files=False)
 
     def fit(self, X: pd.DataFrame, y) -> "CatBoostLearner":
         self.model.fit(X, y)
